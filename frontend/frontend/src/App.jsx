@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Cover, Avatar } from './Cover.jsx';
+import { Cover, Crowd, Avatar } from './Cover.jsx';
 import './App.css';
 
 const API = (import.meta.env.VITE_API_URL || 'http://localhost:5000') + '/api/posts';
@@ -28,6 +28,9 @@ function Icon({ path }) {
     </svg>
   );
 }
+
+// Card colours, handed out in order so neighbouring cards differ
+const COLORS = ['#ff8fc0', '#7cc4ff', '#b7f037', '#ffb03a', '#b9a2ff', '#ffe14d'];
 
 const ICONS = {
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM16 16l4.5 4.5',
@@ -108,14 +111,14 @@ function Actions({ post, liked, onLike, onDelete }) {
   );
 }
 
-function Card({ post, featured, onOpen, ...actions }) {
+function Card({ post, color, featured, onOpen, ...actions }) {
   return (
-    <article className={featured ? 'card featured' : 'card'}>
-      <div className="art"><Cover id={post._id} /></div>
+    <article className={featured ? 'card featured' : 'card'} style={{ '--card': color }}>
+      <div className="art"><Cover id={post._id} color={color} /></div>
       <div className="card-body">
         <h2><button onClick={() => onOpen(post._id)}>{post.title}</button></h2>
         <p className="excerpt">{post.content}</p>
-        {featured && <span className="more">Read story <Icon path={ICONS.arrow} /></span>}
+        {featured && <span className="more">Read it <Icon path={ICONS.arrow} /></span>}
         <div className="card-foot">
           <Byline post={post} />
           <Actions post={post} {...actions} />
@@ -253,6 +256,8 @@ function App() {
   const shown = sort === 'liked' ? [...posts].sort((a, b) => b.likes - a.likes) : posts;
   const reading = posts.find((p) => p._id === readingId);
   const query = search.trim();
+  // Counted from the oldest post, so a post keeps its colour when new ones arrive
+  const colorOf = (post) => COLORS[(posts.length - 1 - posts.indexOf(post)) % COLORS.length];
 
   const field = (name, label, Tag = 'input', props = {}) => (
     <div className="field">
@@ -274,7 +279,7 @@ function App() {
     <>
       <header className="nav">
         <div className="wrap">
-          <span className="brand"><i aria-hidden="true" />Blog</span>
+          <span className="brand">Blog!</span>
           <div className="search">
             <Icon path={ICONS.search} />
             <input
@@ -299,10 +304,33 @@ function App() {
         </div>
       </header>
 
+      {!query && (
+        <section className="hero">
+          <div className="wrap">
+            <div>
+              <h1>Read it. Write it. Like it.</h1>
+              <button className="primary" onClick={openEditor}>Write a story</button>
+            </div>
+            <Crowd />
+          </div>
+        </section>
+      )}
+      {!query && posts.length > 0 && (
+        <div className="ticker" aria-hidden="true">
+          {[0, 1].map((half) => (
+            <div key={half}>
+              {Array.from({ length: Math.ceil(12 / posts.length) }, () => posts.slice(0, 12)).flat().map((p, i) => (
+                <span key={i}>{p.title}</span>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+
       <main className="wrap">
         <div className="intro">
           <div>
-            <h1>{query ? 'Search results' : 'Latest stories'}</h1>
+            <h2>{query ? 'Search results' : sort === 'liked' ? 'Most liked' : 'Fresh stories'}</h2>
             {status === 'ready' && (
               <p role="status">
                 {posts.length} {posts.length === 1 ? 'story' : 'stories'}
@@ -331,7 +359,7 @@ function App() {
 
         {status === 'error' && (
           <div className="notice" role="alert">
-            <div className="art"><Cover id="offline" /></div>
+            <div className="art"><Cover id="offline" color="#ff8fc0" /></div>
             <h2>Stories couldn’t be loaded</h2>
             <p>The blog server isn’t responding. Make sure it’s running, then try again.</p>
             <button className="primary" onClick={retry}>Try again</button>
@@ -340,7 +368,7 @@ function App() {
 
         {status === 'ready' && posts.length === 0 && (
           <div className="notice">
-            <div className="art"><Cover id="nothing" /></div>
+            <div className="art"><Cover id="nothing" color="#7cc4ff" /></div>
             <h2>{query ? 'No matching stories' : 'No stories yet'}</h2>
             <p>{query ? `No title contains “${query}”.` : 'Write the first one and it will appear here.'}</p>
             {query
@@ -355,6 +383,7 @@ function App() {
               <Card
                 key={p._id}
                 post={p}
+                color={colorOf(p)}
                 featured={i === 0 && !query}
                 liked={liked.includes(p._id)}
                 onOpen={setReadingId}
@@ -371,7 +400,7 @@ function App() {
           <button className="round close" aria-label="Close story" onClick={() => setReadingId(null)}>
             <Icon path={ICONS.close} />
           </button>
-          <div className="art"><Cover id={reading._id} /></div>
+          <div className="art" style={{ '--card': colorOf(reading) }}><Cover id={reading._id} color={colorOf(reading)} /></div>
           <div className="story">
             <h2 id="reader-title">{reading.title}</h2>
             <div className="card-foot">

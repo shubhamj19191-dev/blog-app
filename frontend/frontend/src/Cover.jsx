@@ -1,12 +1,6 @@
-// Cover art drawn from the post id, so every post gets its own picture that never changes
-const PALETTES = [
-  ['#ff5a36', '#ffb199', '#ffe3d3', '#7a1230'],
-  ['#1652f0', '#7fb2ff', '#d9ecff', '#ff7a59'],
-  ['#0b7a75', '#5fd3bc', '#e3f9e5', '#ffc145'],
-  ['#e0357b', '#ff9ec4', '#ffe5ef', '#3b1c8c'],
-  ['#f5a300', '#ffd66b', '#fff3cf', '#d6336c'],
-  ['#2b2d6e', '#8a8df0', '#e4e4ff', '#ff8552'],
-];
+// Every post gets its own cartoon character, drawn from its id so it never changes
+const INK = '#141217';
+const BODIES = ['#ffd60a', '#ff6fae', '#ff8a3d', '#b7f037', '#a98bff', '#ffffff'];
 
 // Mixes the bits well, so posts with nearly identical ids still look different
 const hash = (text) => {
@@ -17,59 +11,99 @@ const hash = (text) => {
   return (h ^ (h >>> 16)) >>> 0;
 };
 
-const SCENES = [
-  // Sun over hills
-  ([a, b, , d]) => (
-    <>
-      <circle cx="285" cy="95" r="58" fill={d} />
-      <path d="M0 165Q90 85 200 150T400 120V250H0Z" fill={b} />
-      <path d="M0 205Q120 130 230 195T400 175V250H0Z" fill={a} />
-    </>
-  ),
-  // Nested arches
-  ([a, b, c, d]) => (
-    <>
-      <circle cx="130" cy="250" r="190" fill={b} />
-      <circle cx="130" cy="250" r="140" fill={a} />
-      <circle cx="130" cy="250" r="90" fill={c} />
-      <circle cx="130" cy="250" r="42" fill={d} />
-      <circle cx="335" cy="65" r="30" fill={d} />
-    </>
-  ),
-  // Ribbons
-  ([a, b, , d]) => (
-    <g fill="none" strokeWidth="46">
-      <path d="M-30 60C110-30 150 190 260 110S380 20 440 60" stroke={b} />
-      <path d="M-30 130C110 40 150 260 260 180S380 90 440 130" stroke={a} />
-      <path d="M-30 200C110 110 150 330 260 250S380 160 440 200" stroke={d} />
-    </g>
-  ),
-  // Petals
-  ([a, b, , d]) => (
-    <>
-      {[0, 45, 90, 135, 180, 225, 270, 315].map((r, i) => (
-        <ellipse key={r} cx="200" cy="55" rx="34" ry="72" fill={i % 2 ? a : b} transform={`rotate(${r} 200 125)`} />
-      ))}
-      <circle cx="200" cy="125" r="30" fill={d} />
-    </>
-  ),
+const burst = (points, outer, inner) =>
+  Array.from({ length: points * 2 }, (_, i) => {
+    const r = i % 2 ? inner : outer;
+    const a = (i * Math.PI) / points - Math.PI / 2;
+    return `${(r * Math.cos(a)).toFixed(1)},${(r * Math.sin(a)).toFixed(1)}`;
+  }).join(' ');
+
+const petals = [0, 60, 120, 180, 240, 300];
+
+// Shapes are centred on 0,0 and roughly 160 wide
+const SHAPES = [
+  <circle key="ball" r="78" />,
+  <g key="flower">
+    {petals.map((r) => <circle key={r} cx="0" cy="-50" r="36" transform={`rotate(${r})`} />)}
+    <circle r="50" />
+  </g>,
+  <polygon key="spiky" points={burst(11, 94, 70)} />,
+  <rect key="box" x="-70" y="-70" width="140" height="140" rx="26" transform="rotate(-7)" />,
+  <path key="ghost" d="M-70 76V-10A70 70 0 0 1 70 -10V76L47 56 23 76 0 56-23 76-47 56Z" />,
+  <path key="drop" d="M0 -96C30 -50 80 -25 80 20A80 68 0 0 1-80 20C-80 -25-30 -50 0 -96Z" />,
 ];
 
-const paletteFor = (text) => PALETTES[hash(text) % PALETTES.length];
+const MOUTHS = [
+  <path key="smile" d="M-24 22Q0 48 24 22" fill="none" />,
+  <path key="laugh" d="M-28 20H28Q24 54 0 54T-28 20Z" fill={INK} />,
+  <ellipse key="wow" cy="34" rx="11" ry="14" fill={INK} />,
+  <g key="cheeky">
+    <path d="M-26 22H26" fill="none" />
+    <path d="M2 22V36A10 10 0 0 0 22 36V22Z" fill="#ff5a5f" />
+  </g>,
+];
 
-export function Cover({ id }) {
+export function Character({ shape, mouth, fill, look = 5 }) {
+  return (
+    <g className="character" strokeLinejoin="round" strokeLinecap="round">
+      <path d="M-26 70V118H-42M26 70V118H42" fill="none" stroke={INK} strokeWidth="9" />
+      {/* Outline first, then the fill, so joined shapes get a single outline */}
+      <g fill={INK} stroke={INK} strokeWidth="13">{SHAPES[shape]}</g>
+      <g fill={fill}>{SHAPES[shape]}</g>
+      <g className="eyes">
+        {[-24, 24].map((x) => (
+          <g key={x}>
+            <circle cx={x} cy="-12" r="19" fill="#fff" stroke={INK} strokeWidth="6" />
+            <circle cx={x + look} cy="-10" r="8" fill={INK} />
+          </g>
+        ))}
+      </g>
+      <g stroke={INK} strokeWidth="6.5">{MOUTHS[mouth]}</g>
+    </g>
+  );
+}
+
+const BACKDROPS = [
+  <g key="rays" fill="#fff" opacity="0.4">
+    {Array.from({ length: 10 }, (_, i) => <path key={i} d="M0 0L-55 -330H55Z" transform={`translate(200 130) rotate(${i * 36})`} />)}
+  </g>,
+  <g key="dots" fill="#fff" opacity="0.55">
+    {Array.from({ length: 48 }, (_, i) => <circle key={i} cx={(i % 8) * 54 + (Math.floor(i / 8) % 2) * 27 + 5} cy={Math.floor(i / 8) * 46 + 10} r="9" />)}
+  </g>,
+  <g key="stripes" stroke="#fff" strokeWidth="22" opacity="0.4">
+    {Array.from({ length: 14 }, (_, i) => <path key={i} d={`M${i * 52 - 220} 260L${i * 52 + 40} -10`} />)}
+  </g>,
+];
+
+export function Cover({ id, color }) {
   const h = hash(id);
-  const colors = PALETTES[h % PALETTES.length];
+  const bodies = BODIES.filter((b) => b !== color);
   return (
     <svg className="cover" viewBox="0 0 400 250" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-      <rect width="400" height="250" fill={colors[2]} />
-      {SCENES[(h >>> 8) % SCENES.length](colors)}
+      {BACKDROPS[(h >>> 4) % BACKDROPS.length]}
+      <g transform="translate(200 126)">
+        <Character
+          shape={(h >>> 8) % SHAPES.length}
+          mouth={(h >>> 14) % MOUTHS.length}
+          fill={bodies[(h >>> 20) % bodies.length]}
+          look={h & 1 ? 5 : -5}
+        />
+      </g>
+    </svg>
+  );
+}
+
+export function Crowd() {
+  return (
+    <svg className="crowd" viewBox="0 0 560 330" aria-hidden="true">
+      <g transform="translate(120 208) scale(.98)"><Character shape={4} mouth={1} fill="#7cc4ff" /></g>
+      <g transform="translate(452 200) scale(1.06)"><Character shape={1} mouth={0} fill="#ffffff" look={-5} /></g>
+      <g transform="translate(286 166) scale(1.36)"><Character shape={2} mouth={3} fill="#ff6fae" look={-5} /></g>
     </svg>
   );
 }
 
 export function Avatar({ name }) {
-  const [, , background, color] = paletteFor(name);
   const initials = name.trim().split(/\s+/).slice(0, 2).map((w) => [...w][0]).join('').toUpperCase();
-  return <span className="avatar" style={{ background, color: color === '#ffc145' || color === '#ff7a59' || color === '#ff8552' ? '#1c1b22' : color }} aria-hidden="true">{initials}</span>;
+  return <span className="avatar" style={{ background: BODIES[hash(name) % BODIES.length] }} aria-hidden="true">{initials}</span>;
 }
