@@ -1,9 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
+import { Cover, Avatar } from './Cover.jsx';
 import './App.css';
 
 const API = (import.meta.env.VITE_API_URL || 'http://localhost:5000') + '/api/posts';
 const EMPTY_FORM = { title: '', author: '', content: '' };
-const LONG_POST = 420;
 
 const request = async (url, options) => {
   const res = await fetch(url, options);
@@ -34,11 +34,18 @@ const ICONS = {
   heart: 'M12 20S4 15.2 4 9.3A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 8 2.3C20 15.2 12 20 12 20Z',
   trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
   close: 'M6 6l12 12M18 6 6 18',
-  pen: 'M4 20l1-4L16 5l3 3L8 19l-4 1Z',
+  plus: 'M12 5v14M5 12h14',
+  arrow: 'M5 12h14M13 6l6 6-6 6',
+  sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M19 5l-1.4 1.4M6.4 17.6 5 19',
+  moon: 'M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z',
 };
 
+const startTheme = () =>
+  localStorage.getItem('theme') ||
+  (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+
 // Native <dialog>: handles focus trapping and the Escape key for us
-function Modal({ labelledBy, onClose, children }) {
+function Modal({ labelledBy, className, onClose, children }) {
   const ref = useRef(null);
   useEffect(() => {
     const dialog = ref.current;
@@ -48,39 +55,54 @@ function Modal({ labelledBy, onClose, children }) {
   return (
     <dialog
       ref={ref}
+      className={className}
       aria-labelledby={labelledBy}
       onCancel={(e) => { e.preventDefault(); onClose(); }}
+      onMouseDown={(e) => { if (e.target === ref.current) onClose(); }}
     >
-      {children}
+      <div className="dialog-body">{children}</div>
     </dialog>
   );
 }
 
-function Post({ post, onLike, onDelete }) {
-  const [open, setOpen] = useState(false);
-  const isLong = post.content.length > LONG_POST;
+function Byline({ post }) {
   return (
-    <article className="post">
-      <div className="meta">
+    <div className="byline">
+      <Avatar name={post.author} />
+      <div>
         <strong>{post.author}</strong>
-        <time dateTime={post.createdAt}>{formatDate(post.createdAt)}</time>
-        <span>{readingTime(post.content)}</span>
+        <span>
+          <time dateTime={post.createdAt}>{formatDate(post.createdAt)}</time> · {readingTime(post.content)}
+        </span>
       </div>
-      <div className="post-main">
-        <h2>{post.title}</h2>
-        <p className={isLong && !open ? 'content clamped' : 'content'}>{post.content}</p>
-        {isLong && (
-          <button className="link" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open ? 'Show less' : 'Read more'}
-          </button>
-        )}
-        <div className="actions">
-          <button className="like" aria-label={`Like ${post.title}, ${post.likes} likes`} onClick={() => onLike(post._id)}>
-            <Icon path={ICONS.heart} /> {post.likes}
-          </button>
-          <button className="quiet" aria-label={`Delete ${post.title}`} onClick={() => onDelete(post)}>
-            <Icon path={ICONS.trash} /> Delete
-          </button>
+    </div>
+  );
+}
+
+function Actions({ post, onLike, onDelete }) {
+  return (
+    <div className="actions">
+      <button className="like" aria-label={`Like ${post.title}, ${post.likes} likes`} onClick={() => onLike(post._id)}>
+        <Icon path={ICONS.heart} /> {post.likes}
+      </button>
+      <button className="round trash" aria-label={`Delete ${post.title}`} title="Delete" onClick={() => onDelete(post)}>
+        <Icon path={ICONS.trash} />
+      </button>
+    </div>
+  );
+}
+
+function Card({ post, featured, onOpen, ...actions }) {
+  return (
+    <article className={featured ? 'card featured' : 'card'}>
+      <div className="art"><Cover id={post._id} /></div>
+      <div className="card-body">
+        <h2><button onClick={() => onOpen(post._id)}>{post.title}</button></h2>
+        <p className="excerpt">{post.content}</p>
+        {featured && <span className="more">Read story <Icon path={ICONS.arrow} /></span>}
+        <div className="card-foot">
+          <Byline post={post} />
+          <Actions post={post} {...actions} />
         </div>
       </div>
     </article>
@@ -100,6 +122,13 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState('');
   const [toast, setToast] = useState('');
+  const [readingId, setReadingId] = useState(null);
+  const [theme, setTheme] = useState(startTheme);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem('theme', theme);
+  }, [theme]);
 
   // Load posts on open, after changes, and shortly after the user stops typing a search
   useEffect(() => {
@@ -155,9 +184,9 @@ function App() {
       setSearch('');
       setSort('newest');
       setReload((n) => n + 1);
-      setToast('Post published');
+      setToast('Story published');
     } catch {
-      setDialogError("Your post wasn't published. Check your connection and try again.");
+      setDialogError("Your story wasn't published. Check your connection and try again.");
     } finally {
       setBusy(false);
     }
@@ -183,15 +212,18 @@ function App() {
       await request(`${API}/${toDelete._id}`, { method: 'DELETE' });
       setPosts((list) => list.filter((p) => p._id !== toDelete._id));
       setToDelete(null);
-      setToast('Post deleted');
+      setReadingId(null);
+      setToast('Story deleted');
     } catch {
-      setDialogError("The post wasn't deleted. Try again.");
+      setDialogError("The story wasn't deleted. Try again.");
     } finally {
       setBusy(false);
     }
   };
 
   const shown = sort === 'liked' ? [...posts].sort((a, b) => b.likes - a.likes) : posts;
+  const reading = posts.find((p) => p._id === readingId);
+  const query = search.trim();
 
   const field = (name, label, Tag = 'input', props = {}) => (
     <div className="field">
@@ -211,47 +243,58 @@ function App() {
 
   return (
     <>
-      <header className="masthead">
+      <header className="nav">
         <div className="wrap">
-          <h1>Blog</h1>
-          <div className="tools">
-            <div className="search">
-              <Icon path={ICONS.search} />
-              <input
-                type="search"
-                aria-label="Search posts by title"
-                placeholder="Search by title"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
-            <button className="primary" onClick={openEditor}>
-              <Icon path={ICONS.pen} /> Write a post
-            </button>
+          <span className="brand"><i aria-hidden="true" />Blog</span>
+          <div className="search">
+            <Icon path={ICONS.search} />
+            <input
+              id="search"
+              type="search"
+              aria-label="Search posts by title"
+              placeholder="Search by title"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
           </div>
+          <button
+            className="round"
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+          >
+            <Icon path={theme === 'dark' ? ICONS.sun : ICONS.moon} />
+          </button>
+          <button className="primary" onClick={openEditor}>
+            <Icon path={ICONS.plus} /> Write
+          </button>
         </div>
       </header>
 
       <main className="wrap">
-        {status === 'ready' && posts.length > 0 && (
-          <div className="bar">
-            <p role="status">
-              {posts.length} {posts.length === 1 ? 'post' : 'posts'}
-              {search.trim() && ` matching “${search.trim()}”`}
-            </p>
-            <div className="sort" role="group" aria-label="Sort posts">
+        <div className="intro">
+          <div>
+            <h1>{query ? 'Search results' : 'Latest stories'}</h1>
+            {status === 'ready' && (
+              <p role="status">
+                {posts.length} {posts.length === 1 ? 'story' : 'stories'}
+                {query && ` matching “${query}”`}
+              </p>
+            )}
+          </div>
+          {status === 'ready' && posts.length > 1 && (
+            <div className="sort" role="group" aria-label="Sort stories">
               <button aria-pressed={sort === 'newest'} onClick={() => setSort('newest')}>Newest</button>
               <button aria-pressed={sort === 'liked'} onClick={() => setSort('liked')}>Most liked</button>
             </div>
-          </div>
-        )}
+          )}
+        </div>
 
         {status === 'loading' && (
-          <div role="status" aria-label="Loading posts">
-            {[1, 2, 3].map((n) => (
-              <div className="post skeleton" key={n} aria-hidden="true">
-                <div className="meta"><i /><i /></div>
-                <div className="post-main"><i className="big" /><i /><i /></div>
+          <div className="grid" role="status" aria-label="Loading stories">
+            {[1, 2, 3, 4].map((n) => (
+              <div className={n === 1 ? 'card featured skeleton' : 'card skeleton'} key={n} aria-hidden="true">
+                <div className="art" />
+                <div className="card-body"><i className="big" /><i /><i /></div>
               </div>
             ))}
           </div>
@@ -259,7 +302,8 @@ function App() {
 
         {status === 'error' && (
           <div className="notice" role="alert">
-            <h2>Posts couldn’t be loaded</h2>
+            <div className="art"><Cover id="offline" /></div>
+            <h2>Stories couldn’t be loaded</h2>
             <p>The blog server isn’t responding. Make sure it’s running, then try again.</p>
             <button className="primary" onClick={retry}>Try again</button>
           </div>
@@ -267,48 +311,75 @@ function App() {
 
         {status === 'ready' && posts.length === 0 && (
           <div className="notice">
-            <h2>{search.trim() ? 'No matching posts' : 'No posts yet'}</h2>
-            <p>{search.trim() ? `No title contains “${search.trim()}”.` : 'Write the first one and it will appear here.'}</p>
-            {search.trim()
-              ? <button className="secondary" onClick={() => setSearch('')}>Clear search</button>
-              : <button className="primary" onClick={openEditor}>Write a post</button>}
+            <div className="art"><Cover id="nothing" /></div>
+            <h2>{query ? 'No matching stories' : 'No stories yet'}</h2>
+            <p>{query ? `No title contains “${query}”.` : 'Write the first one and it will appear here.'}</p>
+            {query
+              ? <button className="primary" onClick={() => setSearch('')}>Clear search</button>
+              : <button className="primary" onClick={openEditor}>Write a story</button>}
           </div>
         )}
 
-        {status === 'ready' && shown.map((p) => (
-          <Post key={p._id} post={p} onLike={handleLike} onDelete={askDelete} />
-        ))}
+        {status === 'ready' && posts.length > 0 && (
+          <div className="grid">
+            {shown.map((p, i) => (
+              <Card
+                key={p._id}
+                post={p}
+                featured={i === 0 && !query}
+                onOpen={setReadingId}
+                onLike={handleLike}
+                onDelete={askDelete}
+              />
+            ))}
+          </div>
+        )}
       </main>
 
-      {writing && (
-        <Modal labelledBy="editor-title" onClose={() => !busy && setWriting(false)}>
-          <form onSubmit={handleSubmit} noValidate>
-            <div className="dialog-head">
-              <h2 id="editor-title">Write a post</h2>
-              <button type="button" className="close" aria-label="Close" disabled={busy} onClick={() => setWriting(false)}>
-                <Icon path={ICONS.close} />
-              </button>
+      {reading && (
+        <Modal className="reader" labelledBy="reader-title" onClose={() => setReadingId(null)}>
+          <button className="round close" aria-label="Close story" onClick={() => setReadingId(null)}>
+            <Icon path={ICONS.close} />
+          </button>
+          <div className="art"><Cover id={reading._id} /></div>
+          <div className="story">
+            <h2 id="reader-title">{reading.title}</h2>
+            <div className="card-foot">
+              <Byline post={reading} />
+              <Actions post={reading} onLike={handleLike} onDelete={askDelete} />
             </div>
+            <p className="content">{reading.content}</p>
+          </div>
+        </Modal>
+      )}
+
+      {writing && (
+        <Modal className="editor" labelledBy="editor-title" onClose={() => !busy && setWriting(false)}>
+          <form onSubmit={handleSubmit} noValidate>
+            <button type="button" className="round close" aria-label="Close" disabled={busy} onClick={() => setWriting(false)}>
+              <Icon path={ICONS.close} />
+            </button>
+            <h2 id="editor-title">Write a story</h2>
             {field('title', 'Title', 'input', { autoFocus: true })}
             {field('author', 'Your name', 'input', { autoComplete: 'name' })}
-            {field('content', 'Post', 'textarea', { rows: 9 })}
+            {field('content', 'Story', 'textarea', { rows: 8 })}
             {dialogError && <p className="error" role="alert">{dialogError}</p>}
             <div className="dialog-actions">
               <button type="button" className="secondary" disabled={busy} onClick={() => setWriting(false)}>Cancel</button>
-              <button type="submit" className="primary" disabled={busy}>{busy ? 'Publishing…' : 'Publish post'}</button>
+              <button type="submit" className="primary" disabled={busy}>{busy ? 'Publishing…' : 'Publish story'}</button>
             </div>
           </form>
         </Modal>
       )}
 
       {toDelete && (
-        <Modal labelledBy="delete-title" onClose={() => !busy && setToDelete(null)}>
-          <h2 id="delete-title">Delete this post?</h2>
+        <Modal className="confirm" labelledBy="delete-title" onClose={() => !busy && setToDelete(null)}>
+          <h2 id="delete-title">Delete this story?</h2>
           <p>“{toDelete.title}” will be permanently deleted.</p>
           {dialogError && <p className="error" role="alert">{dialogError}</p>}
           <div className="dialog-actions">
             <button className="secondary" disabled={busy} onClick={() => setToDelete(null)}>Cancel</button>
-            <button className="danger" disabled={busy} onClick={handleDelete}>{busy ? 'Deleting…' : 'Delete post'}</button>
+            <button className="danger" disabled={busy} onClick={handleDelete}>{busy ? 'Deleting…' : 'Delete story'}</button>
           </div>
         </Modal>
       )}
