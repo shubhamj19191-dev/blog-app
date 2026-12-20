@@ -1,128 +1,40 @@
-import { useState, useEffect, useRef } from 'react';
-import { Cover, Crowd, Avatar } from './Cover.jsx';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { getToken, listPosts, request, setToken } from './api.js';
+import { COLORS, go, loadJson, plainText, saveJson, useRoute } from './lib.js';
+import { Avatar, Cover, Crowd } from './Cover.jsx';
+import { Art, Byline, CloseButton, Icon, LikeButton, Modal, SaveButton } from './ui.jsx';
+import Auth from './Auth.jsx';
+import Editor from './Editor.jsx';
+import Reader from './Reader.jsx';
 import './App.css';
 
-const API = (import.meta.env.VITE_API_URL || 'http://localhost:5000') + '/api/posts';
 const REFRESH_MS = 5000; // how often to look for other people's changes
-const EMPTY_FORM = { title: '', author: '', content: '' };
-
-const request = async (url, options) => {
-  const res = await fetch(url, options);
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.message || 'Request failed');
-  return data;
-};
-
-// The API treats the search text as a regex, so escape special characters like ( or ?
-const searchUrl = (text) =>
-  `${API}?search=${encodeURIComponent(text.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))}`;
-
-const formatDate = (value) =>
-  new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-
-const readingTime = (text) => `${Math.max(1, Math.round(text.trim().split(/\s+/).length / 200))} min read`;
-
-function Icon({ path }) {
-  return (
-    <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
-      <path d={path} />
-    </svg>
-  );
-}
-
-// Card colours, handed out in order so neighbouring cards differ
-const COLORS = ['#ff8fc0', '#7cc4ff', '#b7f037', '#ffb03a', '#b9a2ff', '#ffe14d'];
-
-const ICONS = {
-  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM16 16l4.5 4.5',
-  heart: 'M12 20S4 15.2 4 9.3A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 8 2.3C20 15.2 12 20 12 20Z',
-  trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
-  close: 'M6 6l12 12M18 6 6 18',
-  plus: 'M12 5v14M5 12h14',
-  arrow: 'M5 12h14M13 6l6 6-6 6',
-  sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M19 5l-1.4 1.4M6.4 17.6 5 19',
-  moon: 'M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z',
-};
+const PAGE_SIZE = 10;
+const MAX_POSTS = 200; // the most the server sends at once
+const SORTS = [['newest', 'Newest'], ['liked', 'Most liked'], ['discussed', 'Most discussed'], ['viewed', 'Most viewed']];
 
 const startTheme = () =>
   localStorage.getItem('theme') ||
   (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 
-// Ids of the posts this browser has already liked
-const readLiked = () => {
-  try {
-    const ids = JSON.parse(localStorage.getItem('likedPosts'));
-    return Array.isArray(ids) ? ids : [];
-  } catch {
-    return [];
-  }
-};
-
-// Native <dialog>: handles focus trapping and the Escape key for us
-function Modal({ labelledBy, className, onClose, children }) {
-  const ref = useRef(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    dialog.showModal();
-    return () => dialog.close();
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      className={className}
-      aria-labelledby={labelledBy}
-      onCancel={(e) => { e.preventDefault(); onClose(); }}
-      onMouseDown={(e) => { if (e.target === ref.current) onClose(); }}
-    >
-      <div className="dialog-body">{children}</div>
-    </dialog>
-  );
-}
-
-function Byline({ post }) {
-  return (
-    <div className="byline">
-      <Avatar name={post.author} />
-      <div>
-        <strong>{post.author}</strong>
-        <span>
-          <time dateTime={post.createdAt}>{formatDate(post.createdAt)}</time> · {readingTime(post.content)}
-        </span>
-      </div>
-    </div>
-  );
-}
-
-function Actions({ post, liked, onLike, onDelete }) {
-  return (
-    <div className="actions">
-      <button
-        className="like"
-        aria-pressed={liked}
-        aria-label={`Like ${post.title}, ${post.likes} likes`}
-        title={liked ? 'You liked this' : 'Like'}
-        onClick={() => onLike(post._id)}
-      >
-        <Icon path={ICONS.heart} /> {post.likes}
-      </button>
-      <button className="round trash" aria-label={`Delete ${post.title}`} title="Delete" onClick={() => onDelete(post)}>
-        <Icon path={ICONS.trash} />
-      </button>
-    </div>
-  );
-}
-
-function Card({ post, color, featured, onOpen, ...actions }) {
+function Card({ post, color, featured, saved, onLike, onSave }) {
   return (
     <article className={featured ? 'card featured' : 'card'} style={{ '--card': color }}>
-      <div className="art"><Cover id={post._id} color={color} /></div>
+      <Art post={post} color={color} />
       <div className="card-body">
-        <h2><button onClick={() => onOpen(post._id)}>{post.title}</button></h2>
-        <p className="excerpt">{post.content}</p>
-        {featured && <span className="more">Read it <Icon path={ICONS.arrow} /></span>}
+        {post.tags.length > 0 && (
+          <div className="tags">{post.tags.slice(0, 3).map((t) => <a key={t} href={`#/tag/${encodeURIComponent(t)}`}>#{t}</a>)}</div>
+        )}
+        <h2><a href={`#/post/${post._id}`}>{post.title}</a></h2>
+        <p className="excerpt">{plainText(post.content)}</p>
+        {featured && <span className="more">Read it <Icon name="arrow" /></span>}
         <div className="card-foot">
           <Byline post={post} />
-          <Actions post={post} {...actions} />
+          <div className="actions">
+            <LikeButton post={post} onLike={onLike} />
+            <a className="button" href={`#/post/${post._id}`} aria-label={`${post.comments} comments on ${post.title}`}><Icon name="comment" /> {post.comments}</a>
+            <SaveButton post={post} saved={saved} onSave={onSave} />
+          </div>
         </div>
       </div>
     </article>
@@ -130,83 +42,45 @@ function Card({ post, color, featured, onOpen, ...actions }) {
 }
 
 function App() {
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [errors, setErrors] = useState({});
+  const { list, listHash, postId } = useRoute();
+  const [user, setUser] = useState(null);
+  const [theme, setTheme] = useState(startTheme);
   const [posts, setPosts] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [tags, setTags] = useState([]);
   const [status, setStatus] = useState('loading'); // loading | ready | error
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState('newest');
+  const [limit, setLimit] = useState(PAGE_SIZE);
   const [reload, setReload] = useState(0);
-  const [writing, setWriting] = useState(false);
-  const [toDelete, setToDelete] = useState(null);
+  const [opened, setOpened] = useState(null); // the story in the reader
+  const [savedIds, setSavedIds] = useState(() => loadJson('saved', []));
+  const [dialog, setDialog] = useState(null); // { type: 'auth' | 'editor' | 'account' | 'delete', ... }
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState('');
   const [toast, setToast] = useState('');
   const sync = useRef({ pending: 0, version: 0 });
-  const [readingId, setReadingId] = useState(null);
-  const [liked, setLiked] = useState(readLiked);
-  const [theme, setTheme] = useState(startTheme);
+
+  const query = search.trim();
+  const home = list.page === 'home' && !query;
+  const refresh = () => setReload((n) => n + 1);
+  const closeDialog = () => setDialog(null);
+  const closeStory = () => go(listHash);
+
+  // What to ask the server for, as text so effects only rerun when it really changes
+  const params = JSON.stringify({
+    sort,
+    limit,
+    ...(query && { search: query }),
+    ...(list.page === 'tag' && { tag: list.tag }),
+    ...(list.page === 'author' && (list.owner !== '-' ? { owner: list.owner } : { author: list.name })),
+    ...(list.page === 'saved' && { ids: savedIds.join(',') }),
+  });
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('theme', theme);
   }, [theme]);
-
-  // Load posts on open, after changes, and shortly after the user stops typing a search
-  useEffect(() => {
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      try {
-        const data = await request(searchUrl(search), { signal: controller.signal });
-        setPosts(data);
-        setStatus('ready');
-      } catch {
-        if (!controller.signal.aborted) setStatus('error');
-      }
-    }, search ? 250 : 0);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [search, reload]);
-
-  // Keep the page live: new posts, likes and deletes by other people appear without a refresh
-  useEffect(() => {
-    const controller = new AbortController();
-    let checking = false;
-    const check = async () => {
-      if (checking || document.hidden) return;
-      checking = true;
-      const { version } = sync.current;
-      try {
-        const data = await request(searchUrl(search), { signal: controller.signal });
-        // Skip this result if the user liked, published or deleted something meanwhile: it may be out of date
-        if (sync.current.pending === 0 && sync.current.version === version) {
-          setPosts(data);
-          setStatus('ready');
-        }
-      } catch {
-        // Keep showing the current posts and try again next time
-      } finally {
-        checking = false;
-      }
-    };
-    const timer = setInterval(check, REFRESH_MS);
-    document.addEventListener('visibilitychange', check);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', check);
-      controller.abort();
-    };
-  }, [search]);
-
-  // Every change goes through here, so the live check knows when one is in progress
-  const sendChange = async (url, options) => {
-    sync.current.pending += 1;
-    try {
-      return await request(url, options);
-    } finally {
-      sync.current.pending -= 1;
-      sync.current.version += 1;
-    }
-  };
 
   useEffect(() => {
     if (!toast) return;
@@ -214,124 +88,217 @@ function App() {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const retry = () => { setStatus('loading'); setReload((n) => n + 1); };
-  const openEditor = () => { setDialogError(''); setErrors({}); setWriting(true); };
-  const askDelete = (post) => { setDialogError(''); setToDelete(post); };
+  // Stay logged in between visits
+  useEffect(() => {
+    const restore = async () => {
+      if (!getToken()) return;
+      try {
+        setUser(await request('/auth/me'));
+      } catch (err) {
+        if (err.status === 401) setToken(null);
+      }
+    };
+    restore();
+  }, []);
 
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    setForm({ ...form, [name]: value });
-    setErrors({ ...errors, [name]: '' });
-  };
+  // Load the list, then keep it live: other people's changes appear without a refresh
+  useEffect(() => {
+    const controller = new AbortController();
+    let checking = false;
+    const load = async (first) => {
+      if (checking || (document.hidden && !first)) return;
+      checking = true;
+      const { version } = sync.current;
+      try {
+        const result = await listPosts(JSON.parse(params), controller.signal);
+        // Skip this result if the user liked or deleted something meanwhile: it may be out of date
+        if (sync.current.pending === 0 && sync.current.version === version) {
+          setPosts(result.posts);
+          setTotal(result.total);
+          setStatus('ready');
+        }
+      } catch {
+        if (first && !controller.signal.aborted) setStatus('error');
+      } finally {
+        checking = false;
+      }
+    };
+    const start = setTimeout(() => load(true), query ? 250 : 0);
+    const timer = setInterval(() => load(false), REFRESH_MS);
+    const wake = () => load(false);
+    document.addEventListener('visibilitychange', wake);
+    return () => {
+      clearTimeout(start);
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', wake);
+      controller.abort();
+    };
+  }, [params, query, reload, user]);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    const missing = {};
-    if (!form.title.trim()) missing.title = 'Add a title';
-    if (!form.author.trim()) missing.author = 'Add your name';
-    if (!form.content.trim()) missing.content = 'Write something before publishing';
-    setErrors(missing);
-    const first = Object.keys(missing)[0];
-    if (first) { e.currentTarget.elements[first].focus(); return; }
+  useEffect(() => {
+    const load = async () => {
+      try {
+        setTags(await request('/posts/tags'));
+      } catch {
+        // The page works without the tag list
+      }
+    };
+    load();
+  }, [reload]);
 
-    setBusy(true);
-    setDialogError('');
+  const loadStory = useCallback(async (id, signal) => {
+    const { version } = sync.current;
     try {
-      await sendChange(API, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
-      });
-      setForm({ ...EMPTY_FORM, author: form.author });
-      setWriting(false);
-      setSearch('');
-      setSort('newest');
-      setReload((n) => n + 1);
-      setToast('Story published');
-    } catch {
-      setDialogError("Your story wasn't published. Check your connection and try again.");
+      const post = await request(`/posts/${id}`, { signal });
+      if (sync.current.pending === 0 && sync.current.version === version) setOpened(post);
+    } catch (err) {
+      if (err.status === 404) {
+        setToast('This story is no longer available');
+        go('/');
+      }
+    }
+  }, []);
+
+  // Count one view per visit, show the story and keep it live
+  useEffect(() => {
+    if (!postId) return;
+    const controller = new AbortController();
+    const open = async () => {
+      const seen = JSON.parse(sessionStorage.getItem('seen') || '[]');
+      if (!seen.includes(postId)) {
+        sessionStorage.setItem('seen', JSON.stringify([...seen, postId]));
+        await request(`/posts/${postId}/view`, { method: 'POST' }).catch(() => {});
+      }
+      if (!controller.signal.aborted) loadStory(postId, controller.signal);
+    };
+    open();
+    const timer = setInterval(() => { if (!document.hidden) loadStory(postId, controller.signal); }, REFRESH_MS);
+    return () => { clearInterval(timer); controller.abort(); };
+  }, [postId, reload, user, loadStory]);
+
+  // Likes and deletes go through here, so the live check knows when one is in progress
+  const sendChange = async (path, options) => {
+    sync.current.pending += 1;
+    try {
+      return await request(path, options);
     } finally {
-      setBusy(false);
+      sync.current.pending -= 1;
+      sync.current.version += 1;
     }
   };
 
-  // One like per post in this browser. Show it immediately, undo it if the server refuses.
-  const handleLike = async (id) => {
-    const saved = readLiked();
-    if (saved.includes(id)) {
-      setLiked(saved);
-      setToast('You already liked this story');
+  const askLogin = (reason) => setDialog({ type: 'auth', reason });
+  const write = () =>
+    setDialog(user ? { type: 'editor' } : { type: 'auth', reason: 'Log in to write a story.', then: 'editor' });
+
+  // Show the like immediately, undo it if the server refuses
+  const handleLike = async (post) => {
+    if (!user) {
+      askLogin('Log in to like stories.');
       return;
     }
-    const addLikes = (n) =>
-      setPosts((list) => list.map((p) => (p._id === id ? { ...p, likes: p.likes + n } : p)));
-    const saveLiked = (ids) => {
-      localStorage.setItem('likedPosts', JSON.stringify(ids));
-      setLiked(ids);
+    const liked = !post.likedByMe;
+    const patch = (value) => {
+      const change = (p) =>
+        p?._id === post._id && p.likedByMe !== value ? { ...p, likedByMe: value, likes: p.likes + (value ? 1 : -1) } : p;
+      setPosts((all) => all.map(change));
+      setOpened(change);
     };
-    saveLiked([...saved, id]);
-    addLikes(1);
+    patch(liked);
     try {
-      await sendChange(`${API}/${id}/like`, { method: 'PUT' });
-    } catch {
-      saveLiked(readLiked().filter((likedId) => likedId !== id));
-      addLikes(-1);
-      setToast("Your like wasn't saved. Try again.");
+      await sendChange(`/posts/${post._id}/like`, { method: liked ? 'PUT' : 'DELETE' });
+    } catch (err) {
+      patch(!liked);
+      if (err.status === 401) {
+        setToken(null);
+        setUser(null);
+        askLogin('Your login has expired. Please log in again.');
+      } else setToast('Your like wasn’t saved. Try again.');
     }
+  };
+
+  const handleSave = (id) => {
+    const now = loadJson('saved', []);
+    const next = now.includes(id) ? now.filter((saved) => saved !== id) : [id, ...now];
+    saveJson('saved', next);
+    setSavedIds(next);
+    setToast(now.includes(id) ? 'Removed from saved' : 'Saved for later');
   };
 
   const handleDelete = async () => {
+    const { post } = dialog;
     setBusy(true);
     setDialogError('');
     try {
-      await sendChange(`${API}/${toDelete._id}`, { method: 'DELETE' });
-      setPosts((list) => list.filter((p) => p._id !== toDelete._id));
-      setToDelete(null);
-      setReadingId(null);
+      await sendChange(`/posts/${post._id}`, { method: 'DELETE' });
+      closeDialog();
+      closeStory();
+      refresh();
       setToast('Story deleted');
-    } catch {
-      setDialogError("The story wasn't deleted. Try again.");
+    } catch (err) {
+      setDialogError(err.status ? err.message : 'The story wasn’t deleted. Try again.');
     } finally {
       setBusy(false);
     }
   };
 
-  const shown = sort === 'liked' ? [...posts].sort((a, b) => b.likes - a.likes) : posts;
-  const reading = posts.find((p) => p._id === readingId);
-  const query = search.trim();
-  // Counted from the oldest post, so a post keeps its colour when new ones arrive
-  const colorOf = (post) => COLORS[(posts.length - 1 - posts.indexOf(post)) % COLORS.length];
+  const handleSaved = (post) => {
+    if (dialog.post) setOpened(post);
+    else {
+      localStorage.removeItem('draft');
+      setSearch('');
+      setSort('newest');
+      go('/');
+    }
+    setToast(dialog.post ? 'Story updated' : 'Story published');
+    closeDialog();
+    refresh();
+  };
 
-  const field = (name, label, Tag = 'input', props = {}) => (
-    <div className="field">
-      <label htmlFor={name}>{label}</label>
-      <Tag
-        id={name}
-        name={name}
-        value={form[name]}
-        onChange={handleChange}
-        aria-invalid={Boolean(errors[name])}
-        aria-describedby={errors[name] ? `${name}-error` : undefined}
-        {...props}
-      />
-      {errors[name] && <p className="error" id={`${name}-error`}>{errors[name]}</p>}
-    </div>
-  );
+  const handleLogin = (account, isNew) => {
+    setUser(account);
+    setToast(isNew ? `Welcome, ${account.name}!` : `Welcome back, ${account.name}!`);
+    setDialog(dialog.then ? { type: dialog.then } : null);
+  };
+
+  const logout = async () => {
+    closeDialog();
+    await request('/auth/logout', { method: 'POST' }).catch(() => {});
+    setToken(null);
+    setUser(null);
+    setToast('Logged out');
+  };
+
+  const surprise = async () => {
+    try {
+      go(`/post/${(await request('/posts/random'))._id}`);
+    } catch (err) {
+      setToast(err.status ? err.message : 'The blog server isn’t responding.');
+    }
+  };
+
+  // Counted from the oldest story, so colours stay put when new ones arrive
+  const colorAt = (index) => COLORS[Math.max(0, total - 1 - index) % COLORS.length];
+  const openedIndex = posts.findIndex((p) => p._id === postId);
+  const saved = list.page === 'saved';
+  const title = query
+    ? 'Search results'
+    : { home: 'Fresh stories', tag: `#${list.tag}`, author: list.name, saved: 'Saved stories' }[list.page];
 
   return (
     <>
       <header className="nav">
         <div className="wrap">
-          <span className="brand">Blog!</span>
+          <a className="brand" href="#/" onClick={() => setSearch('')}>Blog!</a>
           <div className="search">
-            <Icon path={ICONS.search} />
+            <Icon name="search" />
             <input
               id="search"
               type="search"
-              aria-label="Search posts by title"
+              aria-label="Search stories by title"
               placeholder="Search by title"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { setSearch(e.target.value); setLimit(PAGE_SIZE); }}
             />
           </div>
           <button
@@ -339,32 +306,31 @@ function App() {
             aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
           >
-            <Icon path={theme === 'dark' ? ICONS.sun : ICONS.moon} />
+            <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
           </button>
-          <button className="primary" onClick={openEditor}>
-            <Icon path={ICONS.plus} /> Write
-          </button>
+          {user
+            ? <button className="round me" aria-label="Your account" onClick={() => setDialog({ type: 'account' })}><Avatar name={user.name} /></button>
+            : <button className="login" onClick={() => askLogin('')}>Log in</button>}
+          <button className="primary write" aria-label="Write a story" onClick={write}><Icon name="plus" /> <span>Write</span></button>
         </div>
       </header>
 
-      {!query && (
+      {home && (
         <section className="hero">
           <div className="wrap">
             <div>
               <h1>Read it. Write it. Like it.</h1>
-              <button className="primary" onClick={openEditor}>Write a story</button>
+              <button className="primary" onClick={write}>Write a story</button>
             </div>
             <Crowd />
           </div>
         </section>
       )}
-      {!query && posts.length > 0 && (
+      {home && posts.length > 0 && (
         <div className="ticker" aria-hidden="true">
           {[0, 1].map((half) => (
             <div key={half}>
-              {Array.from({ length: Math.ceil(12 / posts.length) }, () => posts.slice(0, 12)).flat().map((p, i) => (
-                <span key={i}>{p.title}</span>
-              ))}
+              {Array.from({ length: Math.ceil(12 / posts.length) }, () => posts.slice(0, 12)).flat().map((p, i) => <span key={i}>{p.title}</span>)}
             </div>
           ))}
         </div>
@@ -373,21 +339,23 @@ function App() {
       <main className="wrap">
         <div className="intro">
           <div>
-            <h2>{query ? 'Search results' : sort === 'liked' ? 'Most liked' : 'Fresh stories'}</h2>
-            {status === 'ready' && (
-              <p role="status">
-                {posts.length} {posts.length === 1 ? 'story' : 'stories'}
-                {query && ` matching “${query}”`}
-              </p>
-            )}
+            <h2>{title}</h2>
+            {status === 'ready' && <p role="status">{total} {total === 1 ? 'story' : 'stories'}</p>}
           </div>
-          {status === 'ready' && posts.length > 1 && (
-            <div className="sort" role="group" aria-label="Sort stories">
-              <button aria-pressed={sort === 'newest'} onClick={() => setSort('newest')}>Newest</button>
-              <button aria-pressed={sort === 'liked'} onClick={() => setSort('liked')}>Most liked</button>
-            </div>
-          )}
+          <label className="sort">
+            Sort by
+            <select id="sort" value={sort} onChange={(e) => setSort(e.target.value)}>
+              {SORTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
         </div>
+
+        <nav className="chips" aria-label="Browse stories">
+          <a href="#/" aria-current={list.page === 'home' ? 'page' : undefined}>All</a>
+          <a href="#/saved" aria-current={saved ? 'page' : undefined}><Icon name="bookmark" /> Saved</a>
+          <button onClick={surprise}><Icon name="dice" /> Surprise me</button>
+          {tags.map((t) => <a key={t} href={`#/tag/${encodeURIComponent(t)}`} aria-current={list.tag === t ? 'page' : undefined}>#{t}</a>)}
+        </nav>
 
         {status === 'loading' && (
           <div className="grid" role="status" aria-label="Loading stories">
@@ -405,88 +373,99 @@ function App() {
             <div className="art"><Cover id="offline" color="#ff8fc0" /></div>
             <h2>Stories couldn’t be loaded</h2>
             <p>The blog server isn’t responding. Make sure it’s running, then try again.</p>
-            <button className="primary" onClick={retry}>Try again</button>
+            <button className="primary" onClick={() => { setStatus('loading'); refresh(); }}>Try again</button>
           </div>
         )}
 
         {status === 'ready' && posts.length === 0 && (
           <div className="notice">
             <div className="art"><Cover id="nothing" color="#7cc4ff" /></div>
-            <h2>{query ? 'No matching stories' : 'No stories yet'}</h2>
-            <p>{query ? `No title contains “${query}”.` : 'Write the first one and it will appear here.'}</p>
-            {query
-              ? <button className="primary" onClick={() => setSearch('')}>Clear search</button>
-              : <button className="primary" onClick={openEditor}>Write a story</button>}
+            <h2>{query ? 'No matching stories' : saved ? 'Nothing saved yet' : 'No stories yet'}</h2>
+            <p>
+              {query
+                ? `No title contains “${query}”.`
+                : saved ? 'Tap the bookmark on any story to keep it here.' : 'Write the first one and it will appear here.'}
+            </p>
+            {query && <button className="primary" onClick={() => setSearch('')}>Clear search</button>}
+            {!query && saved && <a className="button primary" href="#/">Browse stories</a>}
+            {!query && !saved && <button className="primary" onClick={write}>Write a story</button>}
           </div>
         )}
 
         {status === 'ready' && posts.length > 0 && (
-          <div className="grid">
-            {shown.map((p, i) => (
-              <Card
-                key={p._id}
-                post={p}
-                color={colorOf(p)}
-                featured={i === 0 && !query}
-                liked={liked.includes(p._id)}
-                onOpen={setReadingId}
-                onLike={handleLike}
-                onDelete={askDelete}
-              />
-            ))}
-          </div>
+          <>
+            <div className="grid">
+              {posts.map((p, i) => (
+                <Card
+                  key={p._id}
+                  post={p}
+                  color={colorAt(i)}
+                  featured={i === 0 && home}
+                  saved={savedIds.includes(p._id)}
+                  onLike={handleLike}
+                  onSave={handleSave}
+                />
+              ))}
+            </div>
+            {posts.length < total && limit < MAX_POSTS && (
+              <button className="load-more" onClick={() => setLimit(limit + PAGE_SIZE)}>Load more stories</button>
+            )}
+          </>
         )}
       </main>
 
-      {reading && (
-        <Modal className="reader" labelledBy="reader-title" onClose={() => setReadingId(null)}>
-          <button className="round close" aria-label="Close story" onClick={() => setReadingId(null)}>
-            <Icon path={ICONS.close} />
-          </button>
-          <div className="art" style={{ '--card': colorOf(reading) }}><Cover id={reading._id} color={colorOf(reading)} /></div>
-          <div className="story">
-            <h2 id="reader-title">{reading.title}</h2>
-            <div className="card-foot">
-              <Byline post={reading} />
-              <Actions post={reading} liked={liked.includes(reading._id)} onLike={handleLike} onDelete={askDelete} />
-            </div>
-            <p className="content">{reading.content}</p>
+      {postId && opened?._id === postId && (
+        <Reader
+          key={postId}
+          post={opened}
+          color={openedIndex < 0 ? COLORS[0] : colorAt(openedIndex)}
+          user={user}
+          saved={savedIds.includes(postId)}
+          onSave={handleSave}
+          onLike={handleLike}
+          onEdit={(post) => setDialog({ type: 'editor', post })}
+          onDelete={(post) => { setDialogError(''); setDialog({ type: 'delete', post }); }}
+          onLogin={() => askLogin('Log in to comment.')}
+          onChanged={refresh}
+          onClose={closeStory}
+          notify={setToast}
+        />
+      )}
+
+      {dialog?.type === 'auth' && <Auth reason={dialog.reason} onDone={handleLogin} onClose={closeDialog} />}
+      {dialog?.type === 'editor' && <Editor post={dialog.post} onSaved={handleSaved} onClose={closeDialog} />}
+
+      {dialog?.type === 'account' && user && (
+        <Modal className="confirm" labelledBy="account-title" onClose={closeDialog}>
+          <CloseButton onClick={closeDialog} />
+          <h2 id="account-title">{user.name}</h2>
+          <p>{user.email}{user.admin && ' · Admin'}</p>
+          <div className="menu">
+            <a className="button" href={`#/author/${user._id}/${encodeURIComponent(user.name)}`} onClick={closeDialog}>My stories</a>
+            <a className="button" href="#/saved" onClick={closeDialog}>Saved stories</a>
+            <button onClick={logout}>Log out</button>
           </div>
         </Modal>
       )}
 
-      {writing && (
-        <Modal className="editor" labelledBy="editor-title" onClose={() => !busy && setWriting(false)}>
-          <form onSubmit={handleSubmit} noValidate>
-            <button type="button" className="round close" aria-label="Close" disabled={busy} onClick={() => setWriting(false)}>
-              <Icon path={ICONS.close} />
-            </button>
-            <h2 id="editor-title">Write a story</h2>
-            {field('title', 'Title', 'input', { autoFocus: true })}
-            {field('author', 'Your name', 'input', { autoComplete: 'name' })}
-            {field('content', 'Story', 'textarea', { rows: 8 })}
-            {dialogError && <p className="error" role="alert">{dialogError}</p>}
-            <div className="dialog-actions">
-              <button type="button" className="secondary" disabled={busy} onClick={() => setWriting(false)}>Cancel</button>
-              <button type="submit" className="primary" disabled={busy}>{busy ? 'Publishing…' : 'Publish story'}</button>
-            </div>
-          </form>
-        </Modal>
-      )}
-
-      {toDelete && (
-        <Modal className="confirm" labelledBy="delete-title" onClose={() => !busy && setToDelete(null)}>
+      {dialog?.type === 'delete' && (
+        <Modal className="confirm" labelledBy="delete-title" onClose={() => !busy && closeDialog()}>
           <h2 id="delete-title">Delete this story?</h2>
-          <p>“{toDelete.title}” will be permanently deleted.</p>
+          <p>“{dialog.post.title}” and its comments will be permanently deleted.</p>
           {dialogError && <p className="error" role="alert">{dialogError}</p>}
           <div className="dialog-actions">
-            <button className="secondary" disabled={busy} onClick={() => setToDelete(null)}>Cancel</button>
+            <button disabled={busy} onClick={closeDialog}>Cancel</button>
             <button className="danger" disabled={busy} onClick={handleDelete}>{busy ? 'Deleting…' : 'Delete story'}</button>
           </div>
         </Modal>
       )}
 
-      <div className="toast" role="status">{toast && <span>{toast}</span>}</div>
+      {/* A popover stays above open dialogs */}
+      {toast && (
+        <div key={toast} className="toast" role="status" popover="manual" ref={(el) => { if (el && !el.matches(':popover-open')) el.showPopover(); }}>
+          <span>{toast}</span>
+        </div>
+      )}
     </>
   );
 }
