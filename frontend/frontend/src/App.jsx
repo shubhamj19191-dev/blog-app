@@ -3,6 +3,7 @@ import { Cover, Crowd, Avatar } from './Cover.jsx';
 import './App.css';
 
 const API = (import.meta.env.VITE_API_URL || 'http://localhost:5000') + '/api/posts';
+const REFRESH_MS = 5000; // how often to look for other people's changes
 const EMPTY_FORM = { title: '', author: '', content: '' };
 
 const request = async (url, options) => {
@@ -141,6 +142,7 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState('');
   const [toast, setToast] = useState('');
+  const sync = useRef({ pending: 0, version: 0 });
   const [readingId, setReadingId] = useState(null);
   const [liked, setLiked] = useState(readLiked);
   const [theme, setTheme] = useState(startTheme);
@@ -164,6 +166,47 @@ function App() {
     }, search ? 250 : 0);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [search, reload]);
+
+  // Keep the page live: new posts, likes and deletes by other people appear without a refresh
+  useEffect(() => {
+    const controller = new AbortController();
+    let checking = false;
+    const check = async () => {
+      if (checking || document.hidden) return;
+      checking = true;
+      const { version } = sync.current;
+      try {
+        const data = await request(searchUrl(search), { signal: controller.signal });
+        // Skip this result if the user liked, published or deleted something meanwhile: it may be out of date
+        if (sync.current.pending === 0 && sync.current.version === version) {
+          setPosts(data);
+          setStatus('ready');
+        }
+      } catch {
+        // Keep showing the current posts and try again next time
+      } finally {
+        checking = false;
+      }
+    };
+    const timer = setInterval(check, REFRESH_MS);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', check);
+      controller.abort();
+    };
+  }, [search]);
+
+  // Every change goes through here, so the live check knows when one is in progress
+  const sendChange = async (url, options) => {
+    sync.current.pending += 1;
+    try {
+      return await request(url, options);
+    } finally {
+      sync.current.pending -= 1;
+      sync.current.version += 1;
+    }
+  };
 
   useEffect(() => {
     if (!toast) return;
@@ -194,7 +237,7 @@ function App() {
     setBusy(true);
     setDialogError('');
     try {
-      await request(API, {
+      await sendChange(API, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(form),
@@ -229,7 +272,7 @@ function App() {
     saveLiked([...saved, id]);
     addLikes(1);
     try {
-      await request(`${API}/${id}/like`, { method: 'PUT' });
+      await sendChange(`${API}/${id}/like`, { method: 'PUT' });
     } catch {
       saveLiked(readLiked().filter((likedId) => likedId !== id));
       addLikes(-1);
@@ -241,7 +284,7 @@ function App() {
     setBusy(true);
     setDialogError('');
     try {
-      await request(`${API}/${toDelete._id}`, { method: 'DELETE' });
+      await sendChange(`${API}/${toDelete._id}`, { method: 'DELETE' });
       setPosts((list) => list.filter((p) => p._id !== toDelete._id));
       setToDelete(null);
       setReadingId(null);
