@@ -44,6 +44,16 @@ const startTheme = () =>
   localStorage.getItem('theme') ||
   (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 
+// Ids of the posts this browser has already liked
+const readLiked = () => {
+  try {
+    const ids = JSON.parse(localStorage.getItem('likedPosts'));
+    return Array.isArray(ids) ? ids : [];
+  } catch {
+    return [];
+  }
+};
+
 // Native <dialog>: handles focus trapping and the Escape key for us
 function Modal({ labelledBy, className, onClose, children }) {
   const ref = useRef(null);
@@ -79,10 +89,16 @@ function Byline({ post }) {
   );
 }
 
-function Actions({ post, onLike, onDelete }) {
+function Actions({ post, liked, onLike, onDelete }) {
   return (
     <div className="actions">
-      <button className="like" aria-label={`Like ${post.title}, ${post.likes} likes`} onClick={() => onLike(post._id)}>
+      <button
+        className="like"
+        aria-pressed={liked}
+        aria-label={`Like ${post.title}, ${post.likes} likes`}
+        title={liked ? 'You liked this' : 'Like'}
+        onClick={() => onLike(post._id)}
+      >
         <Icon path={ICONS.heart} /> {post.likes}
       </button>
       <button className="round trash" aria-label={`Delete ${post.title}`} title="Delete" onClick={() => onDelete(post)}>
@@ -123,6 +139,7 @@ function App() {
   const [dialogError, setDialogError] = useState('');
   const [toast, setToast] = useState('');
   const [readingId, setReadingId] = useState(null);
+  const [liked, setLiked] = useState(readLiked);
   const [theme, setTheme] = useState(startTheme);
 
   useEffect(() => {
@@ -192,14 +209,26 @@ function App() {
     }
   };
 
-  // Show the like immediately, undo it if the server refuses
+  // One like per post in this browser. Show it immediately, undo it if the server refuses.
   const handleLike = async (id) => {
+    const saved = readLiked();
+    if (saved.includes(id)) {
+      setLiked(saved);
+      setToast('You already liked this story');
+      return;
+    }
     const addLikes = (n) =>
       setPosts((list) => list.map((p) => (p._id === id ? { ...p, likes: p.likes + n } : p)));
+    const saveLiked = (ids) => {
+      localStorage.setItem('likedPosts', JSON.stringify(ids));
+      setLiked(ids);
+    };
+    saveLiked([...saved, id]);
     addLikes(1);
     try {
       await request(`${API}/${id}/like`, { method: 'PUT' });
     } catch {
+      saveLiked(readLiked().filter((likedId) => likedId !== id));
       addLikes(-1);
       setToast("Your like wasn't saved. Try again.");
     }
@@ -327,6 +356,7 @@ function App() {
                 key={p._id}
                 post={p}
                 featured={i === 0 && !query}
+                liked={liked.includes(p._id)}
                 onOpen={setReadingId}
                 onLike={handleLike}
                 onDelete={askDelete}
@@ -346,7 +376,7 @@ function App() {
             <h2 id="reader-title">{reading.title}</h2>
             <div className="card-foot">
               <Byline post={reading} />
-              <Actions post={reading} onLike={handleLike} onDelete={askDelete} />
+              <Actions post={reading} liked={liked.includes(reading._id)} onLike={handleLike} onDelete={askDelete} />
             </div>
             <p className="content">{reading.content}</p>
           </div>

@@ -83,6 +83,8 @@ main { padding-bottom: 96px; }
 .like:hover { color: var(--accent); }
 .like:hover .icon { transform: scale(1.15); }
 .like:active .icon { fill: currentColor; transform: scale(1.4); }
+.like[aria-pressed='true'] { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+.like[aria-pressed='true'] .icon { fill: currentColor; }
 .trash { background: none; color: var(--muted); }
 .trash:hover { color: var(--danger); }
 
