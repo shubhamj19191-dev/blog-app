@@ -8,7 +8,7 @@ const loadUser = async (req, res, next) => {
   const [scheme, token] = (req.get('authorization') || '').split(' ');
   if (scheme === 'Bearer' && token) {
     const session = await Session.findOne({ tokenHash: hashToken(token), expiresAt: { $gt: new Date() } }).populate('user');
-    if (session?.user) {
+    if (session?.user && !session.user.blocked) {
       req.user = session.user;
       req.session = session;
     }
@@ -23,4 +23,7 @@ const requireUser = (req, res, next) =>
 const isAdmin = (user) =>
   Boolean(user && process.env.ADMIN_EMAIL && user.email === process.env.ADMIN_EMAIL.trim().toLowerCase());
 
-module.exports = { hashToken, loadUser, requireUser, isAdmin };
+const requireAdmin = (req, res, next) =>
+  isAdmin(req.user) ? next() : res.status(403).json({ message: 'Only the admin can do this' });
+
+module.exports = { hashToken, loadUser, requireUser, requireAdmin, isAdmin };

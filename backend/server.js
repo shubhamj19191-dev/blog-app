@@ -3,6 +3,7 @@ const cors = require('cors');
 require('dotenv').config();
 const connectDB = require('./config/db');
 const { loadUser } = require('./middleware/auth');
+const adminRoutes = require('./routes/adminRoutes');
 const authRoutes = require('./routes/authRoutes');
 const imageRoutes = require('./routes/imageRoutes');
 const postRoutes = require('./routes/postRoutes');
@@ -16,6 +17,7 @@ app.use(express.json({ limit: '300kb' }));
 
 app.get('/', (req, res) => res.send('Blog API is running'));
 app.use('/api', loadUser);
+app.use('/api/admin', adminRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/images', imageRoutes);
 app.use('/api/posts', postRoutes);

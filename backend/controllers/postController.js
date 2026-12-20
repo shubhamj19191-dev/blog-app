@@ -3,6 +3,7 @@ const Post = require('../models/Post');
 const Comment = require('../models/Comment');
 const Image = require('../models/Image');
 const { isAdmin } = require('../middleware/auth');
+const escapeRegex = require('../utils/escapeRegex');
 
 const SORTS = {
   newest:    { createdAt: -1 },
@@ -12,7 +13,6 @@ const SORTS = {
 };
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
-const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const isOwner = (post, user) => Boolean(user && post.owner && post.owner.equals(user._id));
 
 const cleanTags = (tags) => {

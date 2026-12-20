@@ -64,6 +64,7 @@ const login = async (req, res) => {
     return res.status(401).json({ message: 'Wrong email or password' });
   }
   failures.delete(email);
+  if (user.blocked) return res.status(403).json({ message: 'This account has been blocked' });
   res.json(await startSession(user));
 };
 

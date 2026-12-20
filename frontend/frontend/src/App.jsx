@@ -3,6 +3,7 @@ import { getToken, listPosts, request, setToken } from './api.js';
 import { COLORS, go, loadJson, plainText, saveJson, useRoute } from './lib.js';
 import { Avatar, Cover, Crowd } from './Cover.jsx';
 import { Art, Byline, CloseButton, Icon, LikeButton, Modal, SaveButton } from './ui.jsx';
+import Admin from './Admin.jsx';
 import Auth from './Auth.jsx';
 import Editor from './Editor.jsx';
 import Reader from './Reader.jsx';
@@ -44,6 +45,7 @@ function Card({ post, color, featured, saved, onLike, onSave }) {
 function App() {
   const { list, listHash, postId } = useRoute();
   const [user, setUser] = useState(null);
+  const [restoring, setRestoring] = useState(() => Boolean(getToken())); // checking a saved login
   const [theme, setTheme] = useState(startTheme);
   const [posts, setPosts] = useState([]);
   const [total, setTotal] = useState(0);
@@ -63,6 +65,7 @@ function App() {
 
   const query = search.trim();
   const home = list.page === 'home' && !query;
+  const adminPage = list.page === 'admin' && !query;
   const refresh = () => setReload((n) => n + 1);
   const closeDialog = () => setDialog(null);
   const closeStory = () => go(listHash);
@@ -96,6 +99,8 @@ function App() {
         setUser(await request('/auth/me'));
       } catch (err) {
         if (err.status === 401) setToken(null);
+      } finally {
+        setRestoring(false);
       }
     };
     restore();
@@ -336,7 +341,20 @@ function App() {
         </div>
       )}
 
-      <main className="wrap">
+      {adminPage && (
+        <main className="wrap">
+          {user?.admin && <Admin reload={reload} notify={setToast} onDeletePost={(post) => { setDialogError(''); setDialog({ type: 'delete', post }); }} />}
+          {!user?.admin && !restoring && (
+            <div className="notice admin-closed">
+              <h2>Admins only</h2>
+              <p>{user ? 'This account isn’t an admin.' : 'Log in with the admin account to open this page.'}</p>
+              {user ? <a className="button primary" href="#/">Back to the blog</a> : <button className="primary" onClick={() => askLogin('')}>Log in</button>}
+            </div>
+          )}
+        </main>
+      )}
+
+      {!adminPage && <main className="wrap">
         <div className="intro">
           <div>
             <h2>{title}</h2>
@@ -412,7 +430,7 @@ function App() {
             )}
           </>
         )}
-      </main>
+      </main>}
 
       {postId && opened?._id === postId && (
         <Reader
@@ -441,6 +459,7 @@ function App() {
           <h2 id="account-title">{user.name}</h2>
           <p>{user.email}{user.admin && ' · Admin'}</p>
           <div className="menu">
+            {user.admin && <a className="button primary" href="#/admin" onClick={closeDialog}>Admin page</a>}
             <a className="button" href={`#/author/${user._id}/${encodeURIComponent(user.name)}`} onClick={closeDialog}>My stories</a>
             <a className="button" href="#/saved" onClick={closeDialog}>Saved stories</a>
             <button onClick={logout}>Log out</button>

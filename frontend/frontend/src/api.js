@@ -27,9 +27,15 @@ const send = async (path, { method = 'GET', body, signal } = {}) => {
 
 export const request = async (path, options) => (await send(path, options)).data;
 
+// A list, plus how many items there are in total
+export const listFrom = async (path, params, signal) => {
+  const { data, total } = await send(`${path}?${new URLSearchParams(params)}`, { signal });
+  return { items: data, total };
+};
+
 export const listPosts = async (params, signal) => {
-  const { data, total } = await send(`/posts?${new URLSearchParams(params)}`, { signal });
-  return { posts: data, total };
+  const { items, total } = await listFrom('/posts', params, signal);
+  return { posts: items, total };
 };
 
 export const imageUrl = (id) => `${BASE}/images/${id}`;

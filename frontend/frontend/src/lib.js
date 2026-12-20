@@ -62,7 +62,7 @@ const parse = () => {
   if (page === 'post' && a) return { page, id: a };
   if (page === 'tag' && a) return { page, tag: a };
   if (page === 'author' && b) return { page, owner: a, name: b };
-  if (page === 'saved') return { page };
+  if (page === 'saved' || page === 'admin') return { page };
   return { page: 'home' };
 };
 
